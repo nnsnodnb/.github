@@ -18,10 +18,9 @@ on:
       package-resolved:
         type: string
         required: true
-      client-id:
-        type: string
-        required: true
     secrets:
+      client-id:
+        required: true
       app-private-key:
         required: true
 
