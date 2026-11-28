@@ -1,0 +1,100 @@
+name: Recompute Package.resolved originHash
+
+on:
+  workflow_call:
+    inputs:
+      runs-on:
+        type: string
+        required: true
+      developer-dir:
+        type: string
+        required: true
+      workspace:
+        type: string
+        required: true
+      scheme:
+        type: string
+        required: true
+      package-resolved:
+        type: string
+        required: true
+      client-id:
+        type: string
+        required: true
+    secrets:
+      app-private-key:
+        required: true
+
+jobs:
+  recompute:
+    if: ${{ github.actor == 'renovate[bot]' && github.event.pull_request.user.login == 'renovate[bot]' }}
+    runs-on: ${{ inputs.runs-on }}
+
+    env:
+      DEVELOPER_DIR: ${{ inputs.developer-dir }}
+      WORKSPACE: ${{ inputs.workspace }}
+      SCHEME: ${{ inputs.scheme }}
+      PACKAGE_RESOLVED: ${{ inputs.package-resolved }}
+
+    permissions:
+      contents: read
+      pull-requests: read
+
+    steps:
+      - name: Generate GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@v3.4.0
+        with:
+          client-id: ${{ inputs.client-id }}
+          private-key: ${{ secrets.app-private-key }}
+          permission-contents: write
+
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.head_ref }}
+          fetch-depth: 0
+          token: ${{ steps.app-token.outputs.token }}
+
+      - name: Get SwiftPM originHash
+        id: get-swiftpm-origin-hash
+        run: |
+          ORIGIN_HASH="$(jq -c -r '.originHash' "${PACKAGE_RESOLVED}")"
+          echo "ORIGIN_HASH=${ORIGIN_HASH}" >> "${GITHUB_OUTPUT}"
+
+      - name: Cache Swift Packages
+        uses: actions/cache@v6.1.0
+        timeout-minutes: 20
+        with:
+          path: .swiftpm
+          key: ${{ runner.os }}-swiftpm-${{ steps.get-swiftpm-origin-hash.outputs.ORIGIN_HASH }}
+
+      - name: Restore Package.resolved to its base
+        run: |
+          git fetch --no-tags origin "${GITHUB_BASE_REF}"
+          git checkout "FETCH_HEAD" -- "${PACKAGE_RESOLVED}"
+
+      - name: Recompute Package.resolved
+        run: |
+          xcodebuild \
+            -resolvePackageDependencies \
+            -scheme "${SCHEME}" \
+            -workspace "${WORKSPACE}" \
+            -clonedSourcePackagesDirPath .swiftpm
+
+      - name: Git commit & push if needed
+        env:
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          if [ -z "$(git status --porcelain "${PACKAGE_RESOLVED}")" ]; then
+            echo "no change in ${PACKAGE_RESOLVED}; skipping commit/push"
+            exit 0
+          fi
+
+          BOT_USER_ID="$(gh api "/users/${APP_SLUG}[bot]" --jq .id)"
+          git config user.name "${APP_SLUG}[bot]"
+          git config user.email "${BOT_USER_ID}+${APP_SLUG}[bot]@users.noreply.github.com"
+
+          git add "${PACKAGE_RESOLVED}"
+          git commit -m "chore: recompute Package.resolved originHash"
+          git push origin "HEAD:refs/heads/${GITHUB_HEAD_REF}"
