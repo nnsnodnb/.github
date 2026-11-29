@@ -10,11 +10,15 @@ on:
         type: string
         required: true
       workspace:
+        description: "指定すると xcodebuild -resolvePackageDependencies、未指定なら swift package resolve を実行"
         type: string
-        required: true
+        required: false
+        default: ""
       scheme:
+        description: "workspace 指定時のみ使用"
         type: string
-        required: true
+        required: false
+        default: ""
       package-resolved:
         type: string
         required: true
@@ -72,13 +76,19 @@ jobs:
           git fetch --no-tags origin "${GITHUB_BASE_REF}"
           git checkout "FETCH_HEAD" -- "${PACKAGE_RESOLVED}"
 
-      - name: Recompute Package.resolved
+      - name: Recompute Package.resolved (xcodebuild)
+        if: ${{ inputs.workspace != '' }}
         run: |
           xcodebuild \
             -resolvePackageDependencies \
             -scheme "${SCHEME}" \
             -workspace "${WORKSPACE}" \
             -clonedSourcePackagesDirPath .swiftpm
+
+      - name: Recompute Package.resolved (swift package)
+        if: ${{ inputs.workspace == '' }}
+        run: |
+          swift package resolve --scratch-path .swiftpm
 
       - name: Git commit & push if needed
         env:
