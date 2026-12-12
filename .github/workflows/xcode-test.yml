@@ -27,7 +27,7 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/${{ inputs.xcode-version }}.app/Contents/Developer
       WORKSPACE: ${{ inputs.workspace }}
-      SCHEME: ${{ inputs.SCHEME }}
+      SCHEMES: ${{ inputs.schemes }}
 
     steps:
       - uses: actions/checkout@v7.0.1
