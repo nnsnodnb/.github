@@ -6,5 +6,21 @@
       "matchManagers": ["github-actions"],
       "minimumReleaseAge": "1 day"
     }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Update nnsnodnb reusable workflows",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/.*\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "uses:\\s*nnsnodnb/\\.github/\\.github/workflows/[^@\\s]+@(?<currentDigest>[a-f0-9]{40})"
+      ],
+      "depNameTemplate": "nnsnodnb/.github",
+      "packageNameTemplate": "nnsnodnb/.github",
+      "currentValueTemplate": "main",
+      "datasourceTemplate": "github-digest"
+    }
   ]
 }
