@@ -1,0 +1,73 @@
+name: Test
+
+on:
+  workflow_call:
+    inputs:
+      runs-on:
+        type: string
+        required: true
+      xcode-version:
+        type: string
+        required: true
+      workspace:
+        type: string
+        required: true
+      schemes:
+        type: string
+        required: true
+      destination:
+        type: string
+        required: false
+        default: "platform=iOS Simulator,OS=27.0,name=iPhone 18 Pro"
+
+jobs:
+  test:
+    runs-on: ${{ inputs.runs-on }}
+
+    env:
+      DEVELOPER_DIR: /Applications/${{ inputs.xcode-version }}.app/Contents/Developer
+      WORKSPACE: ${{ inputs.workspace }}
+      SCHEME: ${{ inputs.SCHEME }}
+
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Get SwiftPM originHash
+        id: get-swiftpm-origin-hash
+        run: |
+          ORIGIN_HASH="$(jq -c -r '.originHash' ${WORKSPACE}/xcshareddata/swiftpm/Package.resolved)"
+          echo "ORIGIN_HASH=${ORIGIN_HASH}" >> "${GITHUB_OUTPUT}"
+
+      - name: Cache Swift Packages
+        uses: actions/cache@v6.1.0
+        id: cache-swiftpm
+        timeout-minutes: 20
+        with:
+          path: .swiftpm
+          key: ${{ runner.os }}-${{ inputs.xcode-version }}-${{ steps.get-swiftpm-origin-hash.outputs.ORIGIN_HASH }}
+
+      - name: Write IDESkipPackagePluginFingerprintValidatation
+        run: defaults write com.apple.dt.Xcode IDESkipPackagePluginFingerprintValidatation -bool YES
+
+      - name: Write IDESkipMacroFingerprintValidation
+        run: defaults write com.apple.dt.Xcode IDESkipMacroFingerprintValidation -bool YES
+
+      - name: Xcode test
+        env:
+          DESTINATION: ${{ inputs.destination }}
+        run: |
+          while IFS= read -r SCHEME; do
+            # 空行はスキップ
+            [[ -z "${SCHEME//[[:space:]]/}" ]] && continue
+            echo "::group::Testing ${SCHEME}"
+            set -o pipefail && \
+              xcodebuild test \
+                -scheme "${SCHEME}" \
+                -workspace "${WORKSPACE}" \
+                -parallel-testing-enabled=YES \
+                -destination "${DESTINATION}" \
+                -resultBundlePath "$(mktemp -d)/Test-${SCHEME}.xcresult" \
+                -clonedSourcePackagesDirPath .swiftpm \
+                -disableAutomaticPackageResolution | xcbeautify --renderer github-actions
+            echo "::endgroup::"
+          done <<< "${SCHEMES}"
